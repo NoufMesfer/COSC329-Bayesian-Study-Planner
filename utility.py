@@ -1,7 +1,7 @@
 
 # Utility scores for each possible study action
 UTILITY_TABLE = {
-    "Intense Study": {"High": 2, "Low": 9},
+    "Intense Study": {"High": 2, "Low": 11},
     "Light Review": {"High": 8, "Low": 5},
     "Rest": {"High": 10, "Low": -5},
 }
@@ -14,7 +14,7 @@ STRESS_ADJUSTMENTS = {
         "Rest": 0,
     },
     "High": {
-        "Intense Study": -3,
+        "Intense Study": -5,
         "Light Review": -1,
         "Rest": 2,
     },
