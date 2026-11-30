@@ -1,7 +1,13 @@
-from utility import recommend_action
-from bayesian_model import build_model, predict_readiness
+
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
+
 import streamlit as st
-from datetime import date
+
+from bayesian_model import build_model, predict_readiness
+from utility import recommend_action
+from calendar_service import schedule_study_session
+
 
 st.set_page_config(
     page_title="Bayesian Study Planner",
@@ -14,15 +20,17 @@ st.write(
     "A personalized study planner using Bayesian networks."
 )
 
+# --------------------------------------------------
+# 1. Student Information
+# --------------------------------------------------
+
 st.subheader("Student Information")
 
-# Ask for the exam date
 exam_date = st.date_input(
     "When is your exam?",
     min_value=date.today()
 )
 
-# For now, use three database concepts
 concepts = [
     "ER Diagrams",
     "SQL Queries",
@@ -31,7 +39,6 @@ concepts = [
 
 st.subheader("Concept Difficulties")
 
-# Store each difficulty using generic Bayesian network names
 difficulties = {}
 
 for i, concept in enumerate(concepts, start=1):
@@ -40,18 +47,20 @@ for i, concept in enumerate(concepts, start=1):
         ["Easy", "Hard"]
     )
 
-# Ask for stress level
 stress = st.selectbox(
     "What is your current stress level?",
     ["Low", "High"]
 )
 
-# Calculate days remaining
 days_remaining = (exam_date - date.today()).days
+
+
+# --------------------------------------------------
+# 2. Bayesian Inference
+# --------------------------------------------------
 
 if st.button("Generate Study Plan"):
 
-    # Prepare evidence for the Bayesian network
     evidence = {
         **difficulties,
         "Stress": stress,
@@ -74,32 +83,50 @@ if st.button("Generate Study Plan"):
     st.write("**Exam Date:**", exam_date)
     st.write("**Days Remaining:**", days_remaining)
 
-    st.subheader("Bayesian Network Evidence")
     display_evidence = {
-    concept: difficulties[f"Concept{i}Difficulty"]
-    for i, concept in enumerate(concepts, start=1)
+        concept: difficulties[f"Concept{i}Difficulty"]
+        for i, concept in enumerate(concepts, start=1)
     }
+
     display_evidence["Stress"] = stress
     display_evidence["Days Remaining"] = evidence["DaysRemaining"]
 
+    st.subheader("Student Evidence")
     st.write(display_evidence)
 
+    # Build and run Bayesian Network
     model = build_model()
-
-    #perform bayes inference using student evidence
     result = predict_readiness(model, evidence)
 
-    high_readiness = result.get_value(ExamReadiness="High")
-    low_readiness = result.get_value(ExamReadiness="Low")
+    high_readiness = float(
+        result.get_value(ExamReadiness="High")
+    )
+
+    low_readiness = float(
+        result.get_value(ExamReadiness="Low")
+    )
+
     st.subheader("Exam Readiness Prediction")
+
     st.write(f"High Readiness: {high_readiness:.2%}")
     st.write(f"Low Readiness: {low_readiness:.2%}")
-    st.progress(float(high_readiness))
-    # Calculate Maximum Expected Utility
+
+    st.progress(high_readiness)
+
+    # --------------------------------------------------
+    # 3. Expected Utility and MEU
+    # --------------------------------------------------
+
     best_action, utilities = recommend_action(
-    float(high_readiness),
-    stress
+        high_readiness,
+        stress
     )
+
+    # Save results across Streamlit reruns
+    st.session_state["recommended_action"] = best_action
+    st.session_state["utilities"] = utilities
+    st.session_state["high_readiness"] = high_readiness
+    st.session_state["low_readiness"] = low_readiness
 
     st.subheader("Expected Utility Analysis")
 
@@ -110,12 +137,90 @@ if st.button("Generate Study Plan"):
     st.success(f"Recommended Action: {best_action}")
 
     st.write(
-    f"This action has the highest expected utility "
-    f"({utilities[best_action]:.2f}), based on your "
-    f"exam readiness and stress level."
-    )  
-
+        f"This action has the highest expected utility "
+        f"({utilities[best_action]:.2f}), based on your "
+        f"exam readiness and stress level."
+    )
 
     st.info(
-    "Exam readiness has been calculated using Bayesian inference. "
+        "Exam readiness has been calculated "
+        "using Bayesian inference."
     )
+
+
+# --------------------------------------------------
+# 4. Google Calendar Integration
+# --------------------------------------------------
+
+# IMPORTANT:
+# This section is outside the Generate Study Plan block.
+
+if "recommended_action" in st.session_state:
+
+    st.subheader("Schedule Your Study Session")
+
+    st.write(
+        "**Recommended Action:**",
+        st.session_state["recommended_action"]
+    )
+
+    calendar_date = st.date_input(
+        "Choose a study date",
+        min_value=date.today(),
+        key="calendar_date"
+    )
+
+    calendar_time = st.time_input(
+        "Choose a start time",
+        value=time(14, 0),
+        key="calendar_time"
+    )
+
+    timezone = "America/Vancouver"
+
+    if st.button("Add to Google Calendar"):
+
+        start_time = datetime.combine(
+            calendar_date,
+            calendar_time,
+            tzinfo=ZoneInfo(timezone)
+        )
+
+        if start_time <= datetime.now(ZoneInfo(timezone)):
+            st.error(
+                "Please select a future date and time."
+            )
+
+        else:
+            try:
+                event = schedule_study_session(
+                    action=st.session_state["recommended_action"],
+                    start_time=start_time,
+                    concept="Databases",
+                    timezone=timezone
+                )
+
+                st.session_state["calendar_event"] = {
+                    "summary": event.get("summary"),
+                    "link": event.get("htmlLink")
+                }
+
+            except Exception as error:
+                st.error(
+                    f"Calendar scheduling failed: {error}"
+                )
+
+    # Keep the success message visible after reruns
+    if "calendar_event" in st.session_state:
+
+        st.success(
+            "Study session added to Google Calendar!"
+        )
+
+        event_link = st.session_state["calendar_event"]["link"]
+
+        if event_link:
+            st.link_button(
+                "View Event in Google Calendar",
+                event_link
+            )
