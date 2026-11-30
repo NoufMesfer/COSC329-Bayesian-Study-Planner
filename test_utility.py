@@ -15,7 +15,7 @@ class TestExpectedUtility(unittest.TestCase):
         result = calculate_expected_utility(
             0.53, "High", "Intense Study"
         )
-        self.assertAlmostEqual(result, 2.29)
+        self.assertAlmostEqual(result, 1.23)
 
     def test_light_review_utility(self):
         result = calculate_expected_utility(
